@@ -1,5 +1,9 @@
 #!/bin/bash
 
+# /workspaces/CodeRefactorAction-$ ./check_refactor.sh 
+# bash: ./check_refactor.sh: cannot execute: required file not found
+# Проверял работу только на тестах
+
 # Путь к папке с тестовыми файлами и эталонами
 TEST_DATA_FLDR="${PWD}/tests/tests_data"
 TMP_FLDR="$TEST_DATA_FLDR/tmp"

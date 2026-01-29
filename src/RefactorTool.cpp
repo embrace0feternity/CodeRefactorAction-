@@ -1,21 +1,7 @@
-#include "clang/ASTMatchers/ASTMatchers.h"
-#include "clang/ASTMatchers/ASTMatchFinder.h"
-#include "clang/Frontend/FrontendActions.h"
-#include "clang/Tooling/CommonOptionsParser.h"
-#include "clang/Tooling/Tooling.h"
-#include "clang/Tooling/Refactoring.h"
-#include "clang/Rewrite/Core/Rewriter.h"
-#include "llvm/Support/CommandLine.h"
-
-#include <unordered_set>
-
 #include "RefactorTool.h"
 
-using namespace clang;
-using namespace clang::ast_matchers;
-using namespace clang::tooling;
+#include <iostream>
 
-static llvm::cl::OptionCategory ToolCategory("refactor-tool options");
 
 // Метод run вызывается для каждого совпадения с матчем. 
 // Мы проверяем тип совпадения по bind-именам и применяем рефакторинг.
@@ -23,82 +9,142 @@ void RefactorHandler::run(const MatchFinder::MatchResult &Result) {
     auto& Diag = Result.Context->getDiagnostics();
     auto& SM = *Result.SourceManager; // Получаем SourceManager для проверки isInMainFile
     
-    if (const auto *Dtor = Result.Nodes.getNodeAs<CXXDestructorDecl>("classDecl")) {
-        handle_nv_dtor(Dtor, Diag, SM);
+    if (const auto *dtor = Result.Nodes.getNodeAs<CXXDestructorDecl>(nVirtualDtor)) {
+        // auto dtorClass = Dtor->getParent();
+        auto dtorClass = dtor->getParent();
+        if (dtorClass->getNumBases() == 0) {
+            /// Check if the class has children and doesn't have a parent
+            ///  and dtor isn't a definition that's out of the class
+            if (hasDerivedClasses(dtorClass, *Result.Context) 
+                && !dtor->isOutOfLine()) 
+            {
+                handle_nv_dtor(dtor, Diag, SM);
+            }
+        }
     }
 
-    if (const auto *Method = Result.Nodes.getNodeAs<CXXMethodDecl>("methodDecl");
-        Method && Method->size_overridden_methods() > 0 && !Method->hasAttr<OverrideAttr>()) {
-        handle_miss_override(Method, Diag, SM);
+    if (const auto *method = Result.Nodes.getNodeAs<CXXMethodDecl>(isoverride)) {
+        /// Don't know why !method->isOutOfLine() doesn't work for out of class definition
+        if (!method->hasAttr<OverrideAttr>() && !method->isOutOfLine()) {
+            handle_miss_override(method, Diag, SM);
+        }
     }
 
-    if (const auto *LoopVar = Result.Nodes.getNodeAs<VarDecl>("VarDecl")) {
-        handle_crange_for(LoopVar, Diag, SM);
+    if (const auto *loopVar = Result.Nodes.getNodeAs<VarDecl>(noConstRefForRange)) {
+        handle_crange_for(loopVar, Diag, SM);
     }
 }
 
-//todo: необходимо реализовать обработку случая невиртуального деструктора
 void RefactorHandler::handle_nv_dtor(const CXXDestructorDecl *Dtor,
                             DiagnosticsEngine &Diag,
                             SourceManager &SM) {
-    //Реализуйте Ваш код ниже
-    const unsigned DiagID = Diag.getCustomDiagID(
-            DiagnosticsEngine::Remark,
-            "Объявлен деструктор"
-        );
-    Diag.Report(Dtor->getLocation(), DiagID);
+    auto loc = Dtor->getBeginLoc();
+    if (SM.isInSystemHeader(loc))
+        return;
+
+    Rewrite.InsertTextBefore(loc, "virtual ");
+    
+    // const unsigned DiagID = Diag.getCustomDiagID(
+    //         DiagnosticsEngine::Remark,
+    //         "Объявлен деструктор"
+    //     );
+    // Diag.Report(Dtor->getLocation(), DiagID);
 }
 
-//todo: необходимо реализовать обработку случая отсутствие override
 void RefactorHandler::handle_miss_override(const CXXMethodDecl *Method,
                             DiagnosticsEngine &Diag,
                             SourceManager &SM) {
-    //Реализуйте Ваш код ниже
-    const unsigned DiagID = Diag.getCustomDiagID(
-            DiagnosticsEngine::Remark,
-            "Объявлен метод"
-        );
-    Diag.Report(Method->getLocation(), DiagID);
+    auto loc = Method->getEndLoc();
+    /// Need to check where is the body to avoid inserting "override" inside it
+    if (auto body = Method->getBody()) {
+        loc = body->getBeginLoc();
+    }
+
+    if (SM.isInSystemHeader(loc))
+        return;
+
+    Rewrite.InsertTextAfter(loc, " override ");
+
+    // const unsigned DiagID = Diag.getCustomDiagID(
+    //         DiagnosticsEngine::Remark,
+    //         "Объявлен метод"
+    //     );
+    // Diag.Report(loc, DiagID);
 }
 
-//todo: необходимо реализовать обработку случая отсутствие & в range-for
 void RefactorHandler::handle_crange_for(const VarDecl *LoopVar,
                                         DiagnosticsEngine &Diag,
                                         SourceManager &SM){
-    // Реализуйте Ваш код ниже
-    const unsigned DiagID = Diag.getCustomDiagID(
-            DiagnosticsEngine::Remark,
-            "Объявлена переменная"
-        );
-    Diag.Report(LoopVar->getLocation(), DiagID);
+    auto loc = LoopVar->getLocation();
+    if (SM.isInSystemHeader(loc))
+        return;
+
+    Rewrite.InsertTextBefore(loc, "&");
+    
+    // const unsigned DiagID = Diag.getCustomDiagID(
+    //         DiagnosticsEngine::Remark,
+    //         "Объявлена переменная"
+    //     );
+    // Diag.Report(loc, DiagID);
 }
 
-//todo: ниже необходимо реализовать матчеры для поиска узлов AST
-//note: синтаксис написания матчеров точно такой же как и для использования clang-query
-/*
-    Пример того, как может выглядеть реализация:
-    auto AllClassesMatcher()
-    {
-        return cxxRecordDecl().bind("classDecl");
+///
+///
+///
+
+bool RefactorHandler::hasDerivedClasses(const CXXRecordDecl *Base, ASTContext &Context) {
+    // Простой обход всех объявлений в переводческой единице
+    for (const auto *Decl : Context.getTranslationUnitDecl()->decls()) {
+        if (const auto *OtherClass = dyn_cast<CXXRecordDecl>(Decl)) {
+            // Пропускаем сам базовый класс и неполные определения
+            if (OtherClass == Base || !OtherClass->hasDefinition() || 
+                OtherClass->isImplicit()) {
+                continue;
+            }
+            
+            // Проверяем, наследуется ли OtherClass от Base
+            if (OtherClass->isDerivedFrom(Base)) {
+                return true;
+            }
+        }
     }
-*/
+    return false;
+}
+
+///
+///
+///
+
 auto NvDtorMatcher()
 {
-    //todo: замените код ниже, на свою реализацию, необходимо реализовать матчеры для поиска невиртуальных деструкторов
-    return cxxDestructorDecl().bind("classDecl");
+    return cxxDestructorDecl(
+        unless(isVirtualAsWritten()),  // Не виртуальный (по написанному)
+        unless(isImplicit())           // Не неявный
+    ).bind(nVirtualDtor);
 }
 
 auto NoOverrideMatcher()
 {
     //todo: замените код ниже, на свою реализацию, необходимо реализовать матчеры для поиска методов без override
-    return cxxMethodDecl().bind("methodDecl");
+    return cxxMethodDecl(
+        isOverride(),
+        unless(cxxDestructorDecl()),
+        unless(isFinal())
+    ).bind(isoverride);
 }
 
 auto NoRefConstVarInRangeLoopMatcher()
 {
-    //todo: замените код ниже, на свою реализацию, необходимо реализовать матчеры для поиска range-for без &
-    return varDecl().bind("VarDecl");
+    return cxxForRangeStmt(
+        hasLoopVariable(varDecl(
+            hasType(isConstQualified())
+        ).bind(noConstRefForRange))
+    );
 }
+
+///
+///
+///
 
 // Конструктор принимает Rewriter для изменения кода.
 ComplexConsumer::ComplexConsumer(Rewriter &Rewrite) : Handler(Rewrite) {
@@ -113,17 +159,19 @@ void ComplexConsumer::HandleTranslationUnit(ASTContext &Context) {
     Finder.matchAST(Context);
 }
 
+///
+///
+///
 
 std::unique_ptr<ASTConsumer> CodeRefactorAction::CreateASTConsumer(CompilerInstance &CI,
                                                 StringRef file) {
     RewriterForCodeRefactor.setSourceMgr(CI.getSourceManager(), CI.getLangOpts());
-    return std::make_unique<ComplexConsumer>(
-        RewriterForCodeRefactor);
+    return std::make_unique<ComplexConsumer>(RewriterForCodeRefactor);
 }
 
-bool CodeRefactorAction::BeginSourceFileAction( CompilerInstance &CI) {
-// Инициализируем Rewriter для рефакторинга.
-RewriterForCodeRefactor.setSourceMgr(CI.getSourceManager(),
+bool CodeRefactorAction::BeginSourceFileAction(CompilerInstance &CI) {
+    // Инициализируем Rewriter для рефакторинга.
+    RewriterForCodeRefactor.setSourceMgr(CI.getSourceManager(),
                                         CI.getLangOpts());
     return true;  // Возвращаем true, чтобы продолжить обработку файла.
 }
@@ -135,17 +183,20 @@ void CodeRefactorAction::EndSourceFileAction() {
     }
 }
 
+///
+///
+///
 
-int main(int argc, const char **argv) {
-    // Парсер опций: Обрабатывает флаги командной строки, компиляционные базы данных.
-    auto ExpectedParser = CommonOptionsParser::create(argc, argv, ToolCategory);
-    if (!ExpectedParser) {
-        llvm::errs() << ExpectedParser.takeError();
-        return 1;
-    }
-    CommonOptionsParser &OptionsParser = ExpectedParser.get();
-    // Создаем ClangTool
-    ClangTool Tool(OptionsParser.getCompilations(), OptionsParser.getSourcePathList());
-    // Запускаем RefactorAction.
-    return Tool.run(newFrontendActionFactory<CodeRefactorAction>().get());
-}
+// int main(int argc, const char **argv) {
+//     // Парсер опций: Обрабатывает флаги командной строки, компиляционные базы данных.
+//     auto ExpectedParser = CommonOptionsParser::create(argc, argv, ToolCategory);
+//     if (!ExpectedParser) {
+//         llvm::errs() << ExpectedParser.takeError();
+//         return 1;
+//     }
+//     CommonOptionsParser &OptionsParser = ExpectedParser.get();
+//     // Создаем ClangTool
+//     ClangTool Tool(OptionsParser.getCompilations(), OptionsParser.getSourcePathList());
+//     // Запускаем RefactorAction.
+//     return Tool.run(newFrontendActionFactory<CodeRefactorAction>().get());
+// }
