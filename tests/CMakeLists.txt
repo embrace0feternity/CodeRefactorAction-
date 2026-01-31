@@ -48,3 +48,19 @@ target_include_directories(${PROJECT_NAME}_tests PRIVATE ${CMAKE_SOURCE_DIR}/inc
 
 include(GoogleTest)
 gtest_discover_tests(refactor_tool_tests)
+
+
+# Asan
+add_custom_target(run_asan
+    COMMAND ${CMAKE_CXX_COMPILER} -fsanitize=address -g -std=c++17
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests_data/leak_example.cpp
+            -o ${CMAKE_BINARY_DIR}/asan_test_tmp
+    
+    COMMAND cd ${CMAKE_BINARY_DIR} && 
+            (ASAN_OPTIONS=log_path=../asan_report.txt ./asan_test_tmp || true)
+    
+    COMMAND rm -f ${CMAKE_BINARY_DIR}/asan_test_tmp
+    
+    WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
+    COMMENT "ASAN report has been created"
+)

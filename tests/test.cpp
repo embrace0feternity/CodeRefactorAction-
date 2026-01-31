@@ -23,30 +23,6 @@ using namespace clang::tooling;
 ///
 ///
 
-class SimpleCallback : public clang::ast_matchers::MatchFinder::MatchCallback {
-public:
-    SimpleCallback(clang::Rewriter &R) : Rewrite(R) {}
-    
-    void run(const clang::ast_matchers::MatchFinder::MatchResult &Result) override {
-        if (const auto *Var = Result.Nodes.getNodeAs<clang::VarDecl>("var")) {
-            std::cout << "Found variable: " << Var->getNameAsString() << std::endl;
-            
-            auto loc = Var->getBeginLoc();
-            if (loc.isValid()) {
-                std::cout << "Inserting '/* test */' before variable" << std::endl;
-                bool success = Rewrite.InsertText(loc, "virtual ", true, true);
-                std::cout << "InsertText success: " << success << std::endl;
-            }
-        }
-    }
-    private:
-    clang::Rewriter &Rewrite;
-};
-
-///
-///
-///
-
 class TaskDispatcherTestGroup : public testing::Test {
 protected:
 
@@ -59,7 +35,7 @@ protected:
 
         clang::Rewriter rewriter(SM, LO);
 
-        RefactorHandler callback(rewriter);
+        RefactorHandler callback(rewriter, false);
         clang::ast_matchers::MatchFinder finder;
         finder.addMatcher(matcher, &callback);
         finder.matchAST(context);
@@ -280,9 +256,9 @@ TEST_F(TaskDispatcherTestGroup, Override) {
 //     auto result = refactor(code, isOverrideMethodMatcher);
 //     auto wordsAfterRefactor = extractWords(result);
 
-    // for (auto &w : wordsAfterRefactor) {
-    //     std::cout << w << std::endl;
-    // }
+//     for (auto &w : wordsAfterRefactor) {
+//         std::cout << w << std::endl;
+//     }
 // }
 
 ///

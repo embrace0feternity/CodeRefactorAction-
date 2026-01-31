@@ -4,6 +4,9 @@
       "dockerfile": "./Dockerfile",
       "context": "."
   },
+  "runArgs": [
+    "--cap-add=PERFMON",
+  ],
   "workspaceFolder": "/workspaces/${localWorkspaceFolderBasename}",
   "remoteUser": "dev",
   "postStartCommand": "conan profile detect || true",

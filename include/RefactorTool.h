@@ -27,7 +27,9 @@ static constexpr std::string_view noConstRefForRange = "noConstRefForRange";
 
 class RefactorHandler : public clang::ast_matchers::MatchFinder::MatchCallback {
 public:
-    explicit RefactorHandler(clang::Rewriter &Rewrite) : Rewrite(Rewrite) 
+    explicit RefactorHandler(clang::Rewriter &Rewrite, bool enableDiagInfo = true) : 
+        Rewrite(Rewrite),
+        enableDiagInfo(enableDiagInfo)
     {}
     
     // Метод run вызывается для каждого совпадения с матчем. 
@@ -37,17 +39,17 @@ public:
 protected:
     // 1. Невиртуальные деструкторы
     void handle_nv_dtor(const clang::CXXDestructorDecl *Dtor,
-                              clang::DiagnosticsEngine &Diag,
+                              clang::DiagnosticsEngine *Diag,
                               clang::SourceManager &SM);
 
     // 2. Методы без override
     void handle_miss_override(const clang::CXXMethodDecl *Method,
-                                    clang::DiagnosticsEngine &Diag,
+                                    clang::DiagnosticsEngine *Diag,
                                     clang::SourceManager &SM);
 
     // 3. range-for без &
     void handle_crange_for(const    clang::VarDecl *LoopVar,
-                                    clang::DiagnosticsEngine &Diag,
+                                    clang::DiagnosticsEngine *Diag,
                                     clang::SourceManager &SM);
 private:
     /// Helper methods
@@ -55,6 +57,11 @@ private:
 
 private:
     clang::Rewriter &Rewrite;
+    /// This flag is responsible for enabling/disabling diagnostic info.
+    ///  Diagnostic info is usefull in context of working with real compiler
+    ///  tools, not for tests.
+    /// Disable it while testing
+    bool enableDiagInfo;
 };
 
 ///

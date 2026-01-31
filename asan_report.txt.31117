@@ -1,0 +1,22 @@
+=================================================================
+==31117==ERROR: AddressSanitizer: new-delete-type-mismatch on 0x7aa05b8e0010 in thread T0:
+  object passed to delete has wrong type:
+  size of the allocated type:   8 bytes;
+  size of the deallocated type: 1 bytes.
+    #0 0x7e805cd0f3fb in operator delete(void*, unsigned long) ../../../../src/libsanitizer/asan/asan_new_delete.cpp:155
+    #1 0x5b6daf5eb28c in main /workspaces/CodeRefactorAction-/tests/tests_data/leak_example.cpp:16
+    #2 0x7e805c645577 in __libc_start_call_main ../sysdeps/nptl/libc_start_call_main.h:58
+    #3 0x7e805c64563a in __libc_start_main_impl ../csu/libc-start.c:360
+    #4 0x5b6daf5eb164 in _start (/workspaces/CodeRefactorAction-/build/asan_test_tmp+0x1164) (BuildId: 78e0ff248bf0554126516da8544c304088179552)
+
+0x7aa05b8e0010 is located 0 bytes inside of 8-byte region [0x7aa05b8e0010,0x7aa05b8e0018)
+allocated by thread T0 here:
+    #0 0x7e805cd0e2db in operator new(unsigned long) ../../../../src/libsanitizer/asan/asan_new_delete.cpp:86
+    #1 0x5b6daf5eb243 in main /workspaces/CodeRefactorAction-/tests/tests_data/leak_example.cpp:15
+    #2 0x7e805c645577 in __libc_start_call_main ../sysdeps/nptl/libc_start_call_main.h:58
+    #3 0x7e805c64563a in __libc_start_main_impl ../csu/libc-start.c:360
+    #4 0x5b6daf5eb164 in _start (/workspaces/CodeRefactorAction-/build/asan_test_tmp+0x1164) (BuildId: 78e0ff248bf0554126516da8544c304088179552)
+
+SUMMARY: AddressSanitizer: new-delete-type-mismatch /workspaces/CodeRefactorAction-/tests/tests_data/leak_example.cpp:16 in main
+==31117==HINT: if you don't care about these errors you may set ASAN_OPTIONS=new_delete_type_mismatch=0
+==31117==ABORTING

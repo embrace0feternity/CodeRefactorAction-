@@ -1,14 +1,12 @@
 #include "RefactorTool.h"
 
-#include <iostream>
-
-
 // Метод run вызывается для каждого совпадения с матчем. 
 // Мы проверяем тип совпадения по bind-именам и применяем рефакторинг.
 void RefactorHandler::run(const MatchFinder::MatchResult &Result) {
     auto& Diag = Result.Context->getDiagnostics();
+    auto diagnosticEngine = enableDiagInfo ? &Diag : nullptr;
     auto& SM = *Result.SourceManager; // Получаем SourceManager для проверки isInMainFile
-    
+
     if (const auto *dtor = Result.Nodes.getNodeAs<CXXDestructorDecl>(nVirtualDtor)) {
         // auto dtorClass = Dtor->getParent();
         auto dtorClass = dtor->getParent();
@@ -18,7 +16,7 @@ void RefactorHandler::run(const MatchFinder::MatchResult &Result) {
             if (hasDerivedClasses(dtorClass, *Result.Context) 
                 && !dtor->isOutOfLine()) 
             {
-                handle_nv_dtor(dtor, Diag, SM);
+                handle_nv_dtor(dtor, diagnosticEngine, SM);
             }
         }
     }
@@ -26,17 +24,17 @@ void RefactorHandler::run(const MatchFinder::MatchResult &Result) {
     if (const auto *method = Result.Nodes.getNodeAs<CXXMethodDecl>(isoverride)) {
         /// Don't know why !method->isOutOfLine() doesn't work for out of class definition
         if (!method->hasAttr<OverrideAttr>() && !method->isOutOfLine()) {
-            handle_miss_override(method, Diag, SM);
+            handle_miss_override(method, diagnosticEngine, SM);
         }
     }
 
     if (const auto *loopVar = Result.Nodes.getNodeAs<VarDecl>(noConstRefForRange)) {
-        handle_crange_for(loopVar, Diag, SM);
+        handle_crange_for(loopVar, diagnosticEngine, SM);
     }
 }
-
+ 
 void RefactorHandler::handle_nv_dtor(const CXXDestructorDecl *Dtor,
-                            DiagnosticsEngine &Diag,
+                            DiagnosticsEngine *Diag,
                             SourceManager &SM) {
     auto loc = Dtor->getBeginLoc();
     if (SM.isInSystemHeader(loc))
@@ -44,15 +42,17 @@ void RefactorHandler::handle_nv_dtor(const CXXDestructorDecl *Dtor,
 
     Rewrite.InsertTextBefore(loc, "virtual ");
     
-    // const unsigned DiagID = Diag.getCustomDiagID(
-    //         DiagnosticsEngine::Remark,
-    //         "Объявлен деструктор"
-    //     );
-    // Diag.Report(Dtor->getLocation(), DiagID);
+    if (Diag) {
+        const unsigned DiagID = Diag->getCustomDiagID(
+                DiagnosticsEngine::Remark,
+                "Объявлен деструктор"
+            );
+        Diag->Report(Dtor->getLocation(), DiagID);
+    }
 }
 
 void RefactorHandler::handle_miss_override(const CXXMethodDecl *Method,
-                            DiagnosticsEngine &Diag,
+                            DiagnosticsEngine *Diag,
                             SourceManager &SM) {
     auto loc = Method->getEndLoc();
     /// Need to check where is the body to avoid inserting "override" inside it
@@ -65,15 +65,17 @@ void RefactorHandler::handle_miss_override(const CXXMethodDecl *Method,
 
     Rewrite.InsertTextAfter(loc, " override ");
 
-    // const unsigned DiagID = Diag.getCustomDiagID(
-    //         DiagnosticsEngine::Remark,
-    //         "Объявлен метод"
-    //     );
-    // Diag.Report(loc, DiagID);
+    if (Diag) {
+        const unsigned DiagID = Diag->getCustomDiagID(
+                DiagnosticsEngine::Remark,
+                "Объявлен метод"
+            );
+        Diag->Report(Method->getLocation(), DiagID);
+    }
 }
 
 void RefactorHandler::handle_crange_for(const VarDecl *LoopVar,
-                                        DiagnosticsEngine &Diag,
+                                        DiagnosticsEngine *Diag,
                                         SourceManager &SM){
     auto loc = LoopVar->getLocation();
     if (SM.isInSystemHeader(loc))
@@ -81,11 +83,13 @@ void RefactorHandler::handle_crange_for(const VarDecl *LoopVar,
 
     Rewrite.InsertTextBefore(loc, "&");
     
-    // const unsigned DiagID = Diag.getCustomDiagID(
-    //         DiagnosticsEngine::Remark,
-    //         "Объявлена переменная"
-    //     );
-    // Diag.Report(loc, DiagID);
+    if (Diag) {
+        const unsigned DiagID = Diag->getCustomDiagID(
+                DiagnosticsEngine::Remark,
+                "Объявлена переменная"
+            );
+        Diag->Report(LoopVar->getLocation(), DiagID);
+    }
 }
 
 ///
@@ -125,7 +129,6 @@ auto NvDtorMatcher()
 
 auto NoOverrideMatcher()
 {
-    //todo: замените код ниже, на свою реализацию, необходимо реализовать матчеры для поиска методов без override
     return cxxMethodDecl(
         isOverride(),
         unless(cxxDestructorDecl()),
@@ -182,21 +185,3 @@ void CodeRefactorAction::EndSourceFileAction() {
         llvm::errs() << "Error applying changes to files.\n";
     }
 }
-
-///
-///
-///
-
-// int main(int argc, const char **argv) {
-//     // Парсер опций: Обрабатывает флаги командной строки, компиляционные базы данных.
-//     auto ExpectedParser = CommonOptionsParser::create(argc, argv, ToolCategory);
-//     if (!ExpectedParser) {
-//         llvm::errs() << ExpectedParser.takeError();
-//         return 1;
-//     }
-//     CommonOptionsParser &OptionsParser = ExpectedParser.get();
-//     // Создаем ClangTool
-//     ClangTool Tool(OptionsParser.getCompilations(), OptionsParser.getSourcePathList());
-//     // Запускаем RefactorAction.
-//     return Tool.run(newFrontendActionFactory<CodeRefactorAction>().get());
-// }
