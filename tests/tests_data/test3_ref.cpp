@@ -16,7 +16,7 @@ void process() {
     }
 
     // const явный тип без &
-    for (const CustomType& x : vec) {
+    for (const CustomType &x : vec) {
         std::cout << x.id;
     }
 
@@ -27,7 +27,7 @@ void process() {
 
     // Фундаментальный тип, не меняется
     std::vector<int> ints = {1, 2};
-    for (const int x : ints) {
+    for (const int &x : ints) {
         std::cout << x;
     }
 

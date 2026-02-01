@@ -7,36 +7,66 @@
 #include "clang/Tooling/Refactoring.h"
 #include "clang/Rewrite/Core/Rewriter.h"
 #include "llvm/Support/CommandLine.h"
+#include <clang/AST/DeclCXX.h>
 
 #include <unordered_set>
 
+
+using namespace clang;
+using namespace clang::ast_matchers;
+using namespace clang::tooling;
+
+
+static constexpr std::string_view nVirtualDtor = "virtualDestructor";
+static constexpr std::string_view isoverride = "isOverride";
+static constexpr std::string_view noConstRefForRange = "noConstRefForRange";
+
+///
+///
+///
+
 class RefactorHandler : public clang::ast_matchers::MatchFinder::MatchCallback {
 public:
-    explicit RefactorHandler(clang::Rewriter &Rewrite) : Rewrite(Rewrite) {}
+    explicit RefactorHandler(clang::Rewriter &Rewrite, bool enableDiagInfo = true) : 
+        Rewrite(Rewrite),
+        enableDiagInfo(enableDiagInfo)
+    {}
+    
     // Метод run вызывается для каждого совпадения с матчем. 
     // Мы проверяем тип совпадения по bind-именам и применяем рефакторинг.
     virtual void run(const clang::ast_matchers::MatchFinder::MatchResult &Result) override;
 
-private:
-
+protected:
     // 1. Невиртуальные деструкторы
     void handle_nv_dtor(const clang::CXXDestructorDecl *Dtor,
-                              clang::DiagnosticsEngine &Diag,
+                              clang::DiagnosticsEngine *Diag,
                               clang::SourceManager &SM);
 
     // 2. Методы без override
     void handle_miss_override(const clang::CXXMethodDecl *Method,
-                                    clang::DiagnosticsEngine &Diag,
+                                    clang::DiagnosticsEngine *Diag,
                                     clang::SourceManager &SM);
 
     // 3. range-for без &
     void handle_crange_for(const    clang::VarDecl *LoopVar,
-                                    clang::DiagnosticsEngine &Diag,
+                                    clang::DiagnosticsEngine *Diag,
                                     clang::SourceManager &SM);
 private:
+    /// Helper methods
+    bool hasDerivedClasses(const CXXRecordDecl *Base, ASTContext &Context);
+
+private:
     clang::Rewriter &Rewrite;
-    std::unordered_set<unsigned> virtualDtorLocations; // Для хранения позиций деструкторов, к которым уже добавлен virtual
+    /// This flag is responsible for enabling/disabling diagnostic info.
+    ///  Diagnostic info is usefull in context of working with real compiler
+    ///  tools, not for tests.
+    /// Disable it while testing
+    bool enableDiagInfo;
 };
+
+///
+///
+///
 
 class ComplexConsumer : public clang::ASTConsumer {
 public:
@@ -49,11 +79,15 @@ private:
     clang::ast_matchers::MatchFinder Finder;            // MatchFinder для поиска узлов AST.
 };
 
+///
+///
+///
+
 class CodeRefactorAction : public clang::ASTFrontendAction {
 public:
   // Returns our ASTConsumer per translation unit.
   virtual std::unique_ptr<clang::ASTConsumer> CreateASTConsumer(clang::CompilerInstance &CI, clang::StringRef file) override;
-  virtual bool BeginSourceFileAction( clang::CompilerInstance &CI) override;
+  virtual bool BeginSourceFileAction(clang::CompilerInstance &CI) override;
   virtual void EndSourceFileAction() override;
 
 private:
